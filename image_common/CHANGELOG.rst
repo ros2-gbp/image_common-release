@@ -2,6 +2,11 @@
 Changelog for package image_common
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+7.1.0 (2026-12-11)
+------------------
+* Remove polled_camera (`#470 <https://github.com/ros-perception/image_common/issues/470>`_)
+* Contributors: Alejandro Hernández Cordero
+
 7.0.5 (2026-10-22)
 ------------------
 
