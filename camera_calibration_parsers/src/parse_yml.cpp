@@ -29,11 +29,12 @@
 
 #include "camera_calibration_parsers/parse_yml.hpp"
 
-#include <cassert>
+#include <cstdint>
 
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 
 #include "rclcpp/logging.hpp"
 #include "sensor_msgs/distortion_models.hpp"
@@ -112,9 +113,14 @@ void operator>>(const YAML::Node & node, SimpleMatrix & m)
 {
   int rows, cols;
   node["rows"] >> rows;
-  assert(rows == m.rows);
   node["cols"] >> cols;
-  assert(cols == m.cols);
+  // m.data only has room for the expected size, so don't trust the size in the file.
+  if (rows != m.rows || cols != m.cols) {
+    throw YAML::Exception(
+            YAML::Mark::null_mark(),
+            "Matrix is " + std::to_string(rows) + "x" + std::to_string(cols) + ", expected " +
+            std::to_string(m.rows) + "x" + std::to_string(m.cols));
+  }
   const YAML::Node & data = node["data"];
   for (int i = 0; i < rows * cols; ++i) {
     data[i] >> m.data[i];
@@ -142,7 +148,7 @@ bool writeCalibrationYml(
   emitter << YAML::Key << D_YML_NAME << YAML::Value << SimpleMatrix(
     1,
     static_cast<int>(cam_info.d.size()),
-    const_cast<double *>(&cam_info.d[0]));
+    const_cast<double *>(cam_info.d.data()));
   emitter << YAML::Key << R_YML_NAME << YAML::Value <<
     SimpleMatrix(3, 3, const_cast<double *>(&cam_info.r[0]));
   emitter << YAML::Key << P_YML_NAME << YAML::Value <<
@@ -173,12 +179,15 @@ bool writeCalibrationYml(
   const CameraInfo & cam_info)
 {
   std::filesystem::path dir(std::filesystem::path(file_name).parent_path());
-  if (!dir.empty() && !std::filesystem::exists(dir) &&
-    !std::filesystem::create_directories(dir))
-  {
+  std::error_code error;
+  if (!dir.empty()) {
+    std::filesystem::create_directories(dir, error);
+  }
+  if (error) {
     RCLCPP_ERROR(
-      kYmlLogger, "Unable to create directory for camera calibration file [%s]",
-      dir.string().c_str());
+      kYmlLogger, "Unable to create directory for camera calibration file [%s]: %s",
+      dir.string().c_str(), error.message().c_str());
+    return false;
   }
   std::ofstream out(file_name.c_str());
   if (!out.is_open()) {
@@ -229,6 +238,15 @@ bool readCalibrationYml(
     D_node["rows"] >> D_rows;
     D_node["cols"] >> D_cols;
     const YAML::Node & D_data = D_node["data"];
+    // Check the size in the file before using it to allocate memory.
+    if (D_rows < 0 || D_cols < 0 ||
+      static_cast<std::uint64_t>(D_rows) * static_cast<std::uint64_t>(D_cols) > D_data.size())
+    {
+      throw YAML::Exception(
+              YAML::Mark::null_mark(),
+              "Distortion coefficients of size " + std::to_string(D_rows) + "x" +
+              std::to_string(D_cols) + " do not match the data");
+    }
     cam_info.d.resize(D_rows * D_cols);
     for (int i = 0; i < D_rows * D_cols; ++i) {
       D_data[i] >> cam_info.d[i];
