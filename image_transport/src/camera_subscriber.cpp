@@ -31,17 +31,11 @@
 #include <memory>
 #include <string>
 
-// TODO(ahcorde): Remove this #ifdef when message_filters remove the
-// deprecations
-#ifdef _WIN32
-# pragma warning(push)
-# pragma warning(disable : 4996)
-#endif
-#include "message_filters/subscriber.hpp"
-#ifdef _WIN32
-# pragma warning(pop)
-#endif
+#include "rclcpp/create_timer.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/timer.hpp"
 
+#include "message_filters/subscriber.hpp"
 #include "message_filters/time_synchronizer.hpp"
 
 #include "image_transport/camera_common.hpp"
@@ -108,31 +102,13 @@ struct CameraSubscriber::Impl
 
   rclcpp::Logger logger_;
   SubscriberFilter image_sub_;
-#ifdef _WIN32
-# pragma warning(push)
-# pragma warning(disable : 4996)
-#endif
   message_filters::Subscriber<CameraInfo> info_sub_;
-#ifdef _WIN32
-# pragma warning(pop)
-#endif
   TimeSync sync_;
 
   // For detecting when the topics aren't synchronized
   std::shared_ptr<rclcpp::TimerBase> check_synced_timer_;
   int image_received_, info_received_, both_received_;
 };
-
-CameraSubscriber::CameraSubscriber(
-  rclcpp::Node * node,
-  const std::string & base_topic,
-  const Callback & callback,
-  const std::string & transport,
-  rmw_qos_profile_t custom_qos)
-: CameraSubscriber(*node, base_topic, callback, transport,
-    rclcpp::QoS(rclcpp::QoSInitialization::from_rmw(custom_qos), custom_qos))
-{
-}
 
 CameraSubscriber::CameraSubscriber(
   RequiredInterfaces required_test_interfaces,

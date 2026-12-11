@@ -2,21 +2,44 @@
 Changelog for package camera_info_manager_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-6.4.11 (2026-12-08)
--------------------
+7.1.0 (2026-12-11)
+------------------
+* camera_info_manager_py: add tests for uncovered code paths (`#450 <https://github.com/ros-perception/image_common/issues/450>`_)
+* camera_info_manager_py: fix swapped interpolation weights (`#448 <https://github.com/ros-perception/image_common/issues/448>`_)
+* camera_info_manager: remove unreachable code (`#451 <https://github.com/ros-perception/image_common/issues/451>`_)
+* Add the PyYAML type stubs as a test dependency of camera_info_manager_py. (`#441 <https://github.com/ros-perception/image_common/issues/441>`_)
+  camera_info_manager.py imports yaml, and the mypy test runs with
+  --ament-strict, so it fails with "Library stubs not installed for
+  yaml" wherever the stubs are not already present.  That is the case
+  in the buildfarm PR jobs, which only install declared dependencies,
+  so the Rpr jobs for this repository have been failing on this test.
+  Declare python3-types-pyyaml, as launch and rclpy already do.
+  Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+* Contributors: Alejandro Hernández Cordero, Chris Lalancette
 
-* Fix swapped interpolation weights (`#448 <https://github.com/ros-perception/image_common/issues/448>`_) (`#461 <https://github.com/ros-perception/image_common/issues/461>`_)
-* Contributors: Alejandro Hernández Cordero
-
-6.4.10 (2026-06-05)
--------------------
-* Zoom Camera Info manager properly ported to ROS 2 (backport `#407 <https://github.com/ros-perception/image_common/issues/407>`_) (`#422 <https://github.com/ros-perception/image_common/issues/422>`_)
-* Contributors: mergify[bot]
-
-6.4.9 (2026-05-29)
+7.0.5 (2026-10-22)
 ------------------
 
-6.4.8 (2026-04-30)
+7.0.4 (2026-09-03)
+------------------
+
+7.0.3 (2026-07-17)
+------------------
+* Type annotations for camenra_info_manager_py (`#426 <https://github.com/ros-perception/image_common/issues/426>`_)
+* Python3 modernization (`#425 <https://github.com/ros-perception/image_common/issues/425>`_)
+* Added rosdoc2 documentation to camera_info_manager_py (`#404 <https://github.com/ros-perception/image_common/issues/404>`_)
+* Contributors: Alejandro Hernández Cordero
+
+7.0.2 (2026-06-05)
+------------------
+* Zoom Camera Info manager properly ported to ROS 2 (`#407 <https://github.com/ros-perception/image_common/issues/407>`_)
+* Cleanups and removed unused files (`#406 <https://github.com/ros-perception/image_common/issues/406>`_)
+* Contributors: Alejandro Hernández Cordero
+
+7.0.1 (2026-05-29)
+------------------
+
+7.0.0 (2026-05-06)
 ------------------
 
 6.4.7 (2026-04-01)

@@ -2,21 +2,41 @@
 Changelog for package camera_calibration_parsers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-6.4.11 (2026-12-08)
--------------------
-
-* Reject YAML calibrations with invalid matrix sizes (`#453 <https://github.com/ros-perception/image_common/issues/453>`_) (`#458 <https://github.com/ros-perception/image_common/issues/458>`_)
+7.1.0 (2026-12-11)
+------------------
+* Fix remaining camera_calibration_parsers crashes and raise coverage (`#455 <https://github.com/ros-perception/image_common/issues/455>`_)
+* Reject malformed INI calibrations (`#454 <https://github.com/ros-perception/image_common/issues/454>`_)
+* Reject YAML calibrations with invalid matrix sizes (`#453 <https://github.com/ros-perception/image_common/issues/453>`_)
 * Contributors: Alejandro Hernández Cordero
 
-6.4.10 (2026-06-05)
--------------------
-
-6.4.9 (2026-05-29)
+7.0.5 (2026-10-22)
 ------------------
-* Added version.h (`#415 <https://github.com/ros-perception/image_common/issues/415>`_) (`#416 <https://github.com/ros-perception/image_common/issues/416>`_)
-* Contributors: mergify[bot]
 
-6.4.8 (2026-04-30)
+7.0.4 (2026-09-03)
+------------------
+* Optimize includes (`#430 <https://github.com/ros-perception/image_common/issues/430>`_)
+* camera_calibration_parsers: allow reading read-only INI files (`#431 <https://github.com/ros-perception/image_common/issues/431>`_)
+* Contributors: Alejandro Hernández Cordero, ktyang
+
+7.0.3 (2026-07-17)
+------------------
+* camera_calibration_parsers: re-enable parser.py tests (`#428 <https://github.com/ros-perception/image_common/issues/428>`_)
+* Added rosdoc2 documentation to camera_info_manager_py (`#404 <https://github.com/ros-perception/image_common/issues/404>`_)
+* Compile with cpp20 (`#424 <https://github.com/ros-perception/image_common/issues/424>`_)
+* Added rosdoc2 documentation to camera_calibration_parsers (`#403 <https://github.com/ros-perception/image_common/issues/403>`_)
+* Contributors: Alejandro Hernández Cordero
+
+7.0.2 (2026-06-05)
+------------------
+* Cleanups and removed unused files (`#406 <https://github.com/ros-perception/image_common/issues/406>`_)
+* Contributors: Alejandro Hernández Cordero
+
+7.0.1 (2026-05-29)
+------------------
+* Added version.h (`#415 <https://github.com/ros-perception/image_common/issues/415>`_)
+* Contributors: Martin Pecka
+
+7.0.0 (2026-05-06)
 ------------------
 
 6.4.7 (2026-04-01)

@@ -2,20 +2,58 @@
 Changelog for package camera_info_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-6.4.11 (2026-12-08)
--------------------
-
-6.4.10 (2026-06-05)
--------------------
-
-6.4.9 (2026-05-29)
+7.1.0 (2026-12-11)
 ------------------
-* Added version.h (`#415 <https://github.com/ros-perception/image_common/issues/415>`_) (`#416 <https://github.com/ros-perception/image_common/issues/416>`_)
-* Fix camera_info_manager flakiness and Windows crashes (`#405 <https://github.com/ros-perception/image_common/issues/405>`_) (`#408 <https://github.com/ros-perception/image_common/issues/408>`_)
-* Contributors: mergify[bot]
+* Remove dead experimental filesystem define from camera_info_manager (`#474 <https://github.com/ros-perception/image_common/issues/474>`_)
+  `_SILENCE_EXPERIMENTAL_FILESYSTEM_DEPRECATION_WARNING` is only needed to
+  include `<experimental/filesystem>` with MSVC. `camera_info_manager`
+  used to include it through its own `filesystem_helper.hpp`, but that
+  was replaced with `rcpputils`' helper in
+  https://github.com/ros-perception/image_common/pull/157. Nothing
+  includes `<experimental/filesystem>` anymore, so the define is not
+  needed.
+* Ros wiki migration camera info manager rolling (`#469 <https://github.com/ros-perception/image_common/issues/469>`_)
+  This content was automatically converted from the ROS Wiki page
+  https://wiki.ros.org/camera_info_manager (source: pages/camera_info_manager/revisions/00000045) into GitHub Markdown format.
+  Co-authored-by: Tully Foote <tully.foote@gmail.com>
+* Stop camera_info_manager tests touching real files (`#452 <https://github.com/ros-perception/image_common/issues/452>`_)
+* camera_info_manager: add tests for uncovered code paths (`#449 <https://github.com/ros-perception/image_common/issues/449>`_)
+* camera_info_manager: report set_camera_info save errors to the client (`#447 <https://github.com/ros-perception/image_common/issues/447>`_)
+* camera_info_manager: remove unreachable code (`#451 <https://github.com/ros-perception/image_common/issues/451>`_)
+* Contributors: Alejandro Hernández Cordero, Christophe Bedard
 
-6.4.8 (2026-04-30)
+7.0.5 (2026-10-22)
 ------------------
+
+7.0.4 (2026-09-03)
+------------------
+* Optimize includes (`#430 <https://github.com/ros-perception/image_common/issues/430>`_)
+* Contributors: Alejandro Hernández Cordero
+
+7.0.3 (2026-07-17)
+------------------
+* camera_info_manager: Use string_view in URL parsing (`#427 <https://github.com/ros-perception/image_common/issues/427>`_)
+* Added rosdoc2 documentation to camera_info_manager_py (`#404 <https://github.com/ros-perception/image_common/issues/404>`_)
+* Compile with cpp20 (`#424 <https://github.com/ros-perception/image_common/issues/424>`_)
+* Added rosdoc2 documentation to camera info manager (`#402 <https://github.com/ros-perception/image_common/issues/402>`_)
+* Prevent executor race condition (`#421 <https://github.com/ros-perception/image_common/issues/421>`_)
+* Contributors: Alejandro Hernández Cordero, Michael Carroll
+
+7.0.2 (2026-06-05)
+------------------
+* Cleanups and removed unused files (`#406 <https://github.com/ros-perception/image_common/issues/406>`_)
+* Contributors: Alejandro Hernández Cordero
+
+7.0.1 (2026-05-29)
+------------------
+* Removed deprecated API (`#413 <https://github.com/ros-perception/image_common/issues/413>`_)
+* Added version.h (`#415 <https://github.com/ros-perception/image_common/issues/415>`_)
+* Contributors: Alejandro Hernández Cordero, Martin Pecka
+
+7.0.0 (2026-05-06)
+------------------
+* Fix camera_info_manager flakiness and Windows crashes (`#405 <https://github.com/ros-perception/image_common/issues/405>`_)
+* Contributors: Michael Carroll
 
 6.4.7 (2026-04-01)
 ------------------

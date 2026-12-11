@@ -1,4 +1,4 @@
-// Copyright (c) 2018, Open Source Robotics Foundation, Inc.
+// Copyright 2026 Open Source Robotics Foundation, Inc.
 // All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
@@ -27,30 +27,30 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-#ifndef SPLIT_HPP_
-#define SPLIT_HPP_
+#include <gtest/gtest.h>
 
-#include <regex>
 #include <string>
-#include <vector>
 
-namespace camera_info_manager
-{
-namespace impl
-{
+#include "camera_info_manager/camera_info_manager.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/utilities.hpp"
+#include "sensor_msgs/msg/camera_info.hpp"
 
-inline std::vector<std::string>
-split(const std::string & input, const std::string & regex)
+// This shuts down rclcpp, so it has its own executable, separate from the other tests.
+TEST(CameraInfoManagerShutdown, getCameraInfoAfterShutdownIsEmpty)
 {
-  std::regex re(regex);
-  // the -1 will cause this to return the stuff between the matches, see the submatch argument:
-  //   http://en.cppreference.com/w/cpp/regex/regex_token_iterator/regex_token_iterator
-  std::sregex_token_iterator first(input.begin(), input.end(), re, -1);
-  std::sregex_token_iterator last;
-  return {first, last};  // vector will copy from first to last
+  rclcpp::init(0, nullptr);
+  {
+    auto node = rclcpp::Node::make_shared("camera_info_manager_shutdown_test");
+    camera_info_manager::CameraInfoManager cinfo(
+      node->get_node_base_interface(),
+      node->get_node_services_interface(),
+      node->get_node_logging_interface(),
+      "camera", "", rclcpp::SystemDefaultsQoS());
+
+    rclcpp::shutdown();
+
+    EXPECT_EQ(sensor_msgs::msg::CameraInfo(), cinfo.getCameraInfo());
+  }
 }
-
-}  // namespace impl
-}  // namespace camera_info_manager
-
-#endif  // SPLIT_HPP_

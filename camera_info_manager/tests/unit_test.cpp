@@ -33,12 +33,16 @@
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <random>
 #include <thread>
 #include <cstdlib>
 #include <string>
+#include <system_error>
 
 #include "ament_index_cpp/get_package_share_path.hpp"
 #include "camera_info_manager/camera_info_manager.hpp"
@@ -46,7 +50,11 @@
 #include "sensor_msgs/msg/camera_info.hpp"
 #include "sensor_msgs/distortion_models.hpp"
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/utilities.hpp"
 
 ///////////////////////////////////////////////////////////////
 // global test data
@@ -57,6 +65,7 @@ class CameraInfoManagerTesting : public ::testing::Test
 protected:
   void SetUp()
   {
+    canceled_ = false;
     const ::testing::TestInfo * const test_info =
       ::testing::UnitTest::GetInstance()->current_test_info();
     std::string node_name = "camera_info_manager_test_" + std::string(test_info->name());
@@ -66,21 +75,35 @@ protected:
         c = '_';
       }
     }
+    // Keep each test away from the real ${ROS_HOME}, and from all the other tests.
+    ros_home = std::filesystem::temp_directory_path() /
+      (node_name + "_" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(ros_home);
+    rcpputils::set_env_var("ROS_HOME", ros_home.generic_string().c_str());
+    ament_prefix_path = rcpputils::get_env_var("AMENT_PREFIX_PATH");
+
     node = rclcpp::Node::make_shared(node_name);
     executor = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
     executor->add_node(node);
-    executor_thread = std::thread([this]() {executor->spin();});
+    executor_thread = std::thread([this]() {
+          while (rclcpp::ok() && !canceled_.load()) {
+            executor->spin_once(std::chrono::milliseconds(10));
+          }
+        });
   }
 
   void TearDown()
   {
+    canceled_ = true;
     executor->cancel();
     if (executor_thread.joinable()) {
       executor_thread.join();
     }
+    rcpputils::set_env_var("AMENT_PREFIX_PATH", ament_prefix_path.c_str());
+    std::error_code error;
+    std::filesystem::remove_all(ros_home, error);
   }
 
-  // Helper to construct CameraInfoManager without deprecated rclcpp::Node* API
   camera_info_manager::CameraInfoManager make_cinfo(
     const std::string & cname = "camera",
     const std::string & url = "",
@@ -93,6 +116,8 @@ protected:
       cname, url, rclcpp::SystemDefaultsQoS(), ns);
   }
 
+  std::filesystem::path ros_home;
+  std::string ament_prefix_path;
   rclcpp::Node::SharedPtr node;
   std::string g_package_name = "camera_info_manager";
   std::string g_test_name = "test_calibration";
@@ -103,6 +128,7 @@ protected:
   std::string g_camera_name = "08144361026320a0";
   std::thread executor_thread;
   rclcpp::executors::SingleThreadedExecutor::SharedPtr executor;
+  std::atomic<bool> canceled_;
 };
 
 ///////////////////////////////////////////////////////////////
@@ -145,40 +171,6 @@ void compare_calibration(
 void delete_file(std::string filename)
 {
   std::filesystem::remove(filename);
-}
-
-void delete_default_file(void)
-{
-  std::filesystem::path ros_home;
-  std::string ros_home_env = rcpputils::get_env_var("ROS_HOME");
-  if (!ros_home_env.empty()) {
-    ros_home = ros_home_env;
-  } else {
-#ifdef _WIN32
-    std::string home_env = rcpputils::get_env_var("USERPROFILE");
-#else
-    std::string home_env = rcpputils::get_env_var("HOME");
-#endif
-    if (!home_env.empty()) {
-      ros_home = std::filesystem::path(home_env) / ".ros";
-    }
-  }
-
-  if (ros_home.empty()) {
-    return;
-  }
-  std::filesystem::remove(ros_home / "camera_info" / "camera.yaml");
-}
-
-void delete_tmp_camera_info_directory(void)
-{
-  std::filesystem::remove_all(std::filesystem::temp_directory_path() / "camera_info");
-}
-
-void make_tmp_camera_info_directory(void)
-{
-  std::filesystem::create_directories(
-    std::filesystem::temp_directory_path() / "camera_info");
 }
 
 // These data must match the contents of test_calibration.yaml.
@@ -240,7 +232,8 @@ sensor_msgs::msg::CameraInfo expected_calibration(void)
 // issue SetCameraInfo service request
 bool set_calibration(
   std::shared_ptr<rclcpp::Node> node,
-  const sensor_msgs::msg::CameraInfo & calib)
+  const sensor_msgs::msg::CameraInfo & calib,
+  std::string * status_message = nullptr)
 {
   auto client = node->create_client<sensor_msgs::srv::SetCameraInfo>("set_camera_info");
   while (!client->wait_for_service(std::chrono::seconds(1))) {
@@ -263,7 +256,11 @@ bool set_calibration(
     client->remove_pending_request(result_future);
     return false;
   }
-  return result_future.get()->success;
+  auto response = result_future.get();
+  if (status_message != nullptr) {
+    *status_message = response->status_message;
+  }
+  return response->success;
 }
 
 // resolve URL string, result should be as expected
@@ -325,6 +322,8 @@ TEST_F(CameraInfoManagerTesting, validURLs)
   EXPECT_TRUE(cinfo.validateURL(std::string("file:///tmp/url.yaml")));
   EXPECT_TRUE(cinfo.validateURL(std::string("File:///tmp/url.ini")));
   EXPECT_TRUE(cinfo.validateURL(std::string("FILE:///tmp/url.yaml")));
+  EXPECT_TRUE(cinfo.validateURL(std::string("file://C:/tmp/url.yaml")));
+  EXPECT_TRUE(cinfo.validateURL(std::string("file://c:/tmp/url.ini")));
   EXPECT_TRUE(cinfo.validateURL(g_default_url));
   EXPECT_TRUE(cinfo.validateURL(g_package_url));
   EXPECT_TRUE(cinfo.validateURL(std::string("package://no_such_package/calibration.yaml")));
@@ -337,6 +336,9 @@ TEST_F(CameraInfoManagerTesting, invalidURLs)
   auto cinfo = make_cinfo();
 
   EXPECT_FALSE(cinfo.validateURL(std::string("file://")));
+  EXPECT_FALSE(cinfo.validateURL(std::string("file://relative/url.yaml")));
+  EXPECT_FALSE(cinfo.validateURL(std::string("file://C:")));
+  EXPECT_FALSE(cinfo.validateURL(std::string("file://1:/tmp/url.yaml")));
   EXPECT_FALSE(cinfo.validateURL(std::string("flash:///")));
   EXPECT_FALSE(cinfo.validateURL(std::string("html://ros.org/wiki/camera_info_manager")));
   EXPECT_FALSE(cinfo.validateURL(std::string("package://")));
@@ -348,8 +350,6 @@ TEST_F(CameraInfoManagerTesting, invalidURLs)
 // Test ability to provide uncalibrated CameraInfo
 TEST_F(CameraInfoManagerTesting, uncalibrated)
 {
-  delete_default_file();
-
   auto cinfo = make_cinfo();
   EXPECT_FALSE(cinfo.isCalibrated());
 
@@ -361,8 +361,6 @@ TEST_F(CameraInfoManagerTesting, uncalibrated)
 // Test ability to load calibrated CameraInfo
 TEST_F(CameraInfoManagerTesting, calibrated)
 {
-  delete_default_file();
-
   auto cinfo = make_cinfo();
   EXPECT_FALSE(cinfo.isCalibrated());
 
@@ -494,13 +492,40 @@ TEST_F(CameraInfoManagerTesting, setCalibration)
     sensor_msgs::msg::CameraInfo ci = cinfo.getCameraInfo();
     compare_calibration(exp, ci);
   }
+}
 
-#ifdef _WIN32
-  std::filesystem::path home_path(rcpputils::get_env_var("USERPROFILE"));
-#else
-  std::filesystem::path home_path(rcpputils::get_env_var("HOME"));
-#endif
-  delete_file((home_path / ".ros" / "camera_info" / "camera.yaml").string());
+// Test that saving to an unknown package is reported to the service client
+TEST_F(CameraInfoManagerTesting, setCalibrationUnknownPackage)
+{
+  auto cinfo = make_cinfo("camera", "package://no_such_package/calibration.yaml");
+
+  sensor_msgs::msg::CameraInfo exp(expected_calibration());
+  EXPECT_FALSE(set_calibration(node, exp));
+
+  // the current calibration is updated, even if it could not be saved
+  sensor_msgs::msg::CameraInfo ci = cinfo.getCameraInfo();
+  compare_calibration(exp, ci);
+}
+
+// Test that failing to create the directory is reported to the service client
+TEST_F(CameraInfoManagerTesting, setCalibrationUncreatableDirectory)
+{
+  // a regular file in the path prevents creating any directory below it
+  std::filesystem::path blocker(
+    std::filesystem::temp_directory_path() / "camera_info_manager_test_blocker");
+  std::ofstream(blocker).close();
+
+  auto cinfo = make_cinfo(
+    "camera", "file://" + (blocker / "subdir" / "calibration.yaml").generic_string());
+
+  sensor_msgs::msg::CameraInfo exp(expected_calibration());
+  EXPECT_FALSE(set_calibration(node, exp));
+
+  // the current calibration is updated, even if it could not be saved
+  sensor_msgs::msg::CameraInfo ci = cinfo.getCameraInfo();
+  compare_calibration(exp, ci);
+
+  delete_file(blocker.string());
 }
 
 // Test ability to save calibrated CameraInfo in default URL
@@ -508,14 +533,6 @@ TEST_F(CameraInfoManagerTesting, saveCalibrationDefault)
 {
   sensor_msgs::msg::CameraInfo exp(expected_calibration());
   bool success;
-
-  // Set ${ROS_HOME} to temp dir, then delete the camera_info
-  // directory and everything in it.
-  std::string tmp_dir =
-    std::filesystem::temp_directory_path().generic_string();
-  rcpputils::set_env_var("ROS_HOME", tmp_dir.c_str());
-  delete_tmp_camera_info_directory();
-  make_tmp_camera_info_directory();
 
   {
     // create instance to save calibrated data
@@ -547,15 +564,7 @@ TEST_F(CameraInfoManagerTesting, saveCalibrationCameraName)
   sensor_msgs::msg::CameraInfo exp(expected_calibration());
   bool success;
 
-  // set ${ROS_HOME} to temp dir, delete the calibration file
-  std::string tmp_dir =
-    std::filesystem::temp_directory_path().generic_string();
-  rcpputils::set_env_var("ROS_HOME", tmp_dir.c_str());
-
-  std::string tmpFile = (std::filesystem::temp_directory_path() / "camera_info" /
-    (g_camera_name + ".yaml")).generic_string();
-  delete_file(tmpFile);
-  make_tmp_camera_info_directory();
+  std::string tmpFile = (ros_home / "camera_info" / (g_camera_name + ".yaml")).generic_string();
   {
     // create instance to save calibrated data
     auto cinfo = make_cinfo(g_camera_name);
@@ -576,72 +585,57 @@ TEST_F(CameraInfoManagerTesting, saveCalibrationCameraName)
       compare_calibration(exp, ci);
     }
   }
-  delete_file(tmpFile);
 }
 
-// // Test ability to save calibrated CameraInfo in a file
-// TEST_F(CameraInfoManagerTesting, saveCalibrationFile)
-// {
-//   return;
-
-//   ros::NodeHandle node;
-//   sensor_msgs::msg::CameraInfo exp(expected_calibration());
-//   std::string cname("camera");
-//   std::string tmpFile("/tmp/camera_info_manager_calibration_test.yaml");
-//   std::string url = "file://" + tmpFile;
-//   bool success;
-
-//   // first, delete the file
-//   delete_file(tmpFile);
-
-//   {
-//     // create instance to save calibrated data
-//     camera_info_manager::CameraInfoManager cinfo(node, cname, url);
-//     success = set_calibration(node, exp);
-//     EXPECT_TRUE(cinfo.isCalibrated());
-//   }
-
-//   // only check results if the service succeeded, avoiding confusing
-//   // and redundant failure messages
-//   if (success) {
-//     // create a new instance to load saved calibration
-//     camera_info_manager::CameraInfoManager cinfo2(node, cname, url);
-//     EXPECT_TRUE(cinfo2.isCalibrated());
-//     if (cinfo2.isCalibrated()) {
-//       sensor_msgs::msg::CameraInfo ci(cinfo2.getCameraInfo());
-//       compare_calibration(exp, ci);
-//     }
-//   }
-// }
-
-// Test ability to save calibrated CameraInfo in a package
-// (needs write access).
+// Test ability to save calibrated CameraInfo in a package. The package is created
+// in the temporary directory, so that the installed one is left untouched.
 TEST_F(CameraInfoManagerTesting, saveCalibrationPackage)
 {
-  sensor_msgs::msg::CameraInfo exp(expected_calibration());
-  std::string filename(g_package_filename);
-  bool success;
+  const std::string package_name = "camera_info_manager_writable_test_package";
+  const std::string url = "package://" + package_name + "/tests/calibration.yaml";
+  const std::filesystem::path prefix = ros_home / "prefix";
+  const std::filesystem::path share = prefix / "share";
+  const std::filesystem::path index = share / "ament_index" / "resource_index" / "packages";
+  const std::filesystem::path calibration = share / package_name / "tests" / "calibration.yaml";
 
-  // first, delete the file
-  delete_file(filename);
+  // Create a minimal package: a marker in the ament resource index, and its share directory.
+  std::filesystem::create_directories(index);
+  std::filesystem::create_directories(share / package_name);
+  std::ofstream(index / package_name).close();
+
+  // CameraInfoManager resolves package:// URLs with ament_index_cpp, which searches the
+  // prefixes in AMENT_PREFIX_PATH. Put the temporary prefix first so the package above is
+  // found, and keep the rest so everything else still resolves. TearDown() restores it.
+  // AMENT_PREFIX_PATH is a list of paths, not a path, so std::filesystem can't join it. Use
+  // the same separator that ament_index_cpp splits on.
+#ifdef _WIN32
+  const char separator = ';';
+#else
+  const char separator = ':';
+#endif
+  const std::string search_path = prefix.string() + separator + ament_prefix_path;
+  rcpputils::set_env_var("AMENT_PREFIX_PATH", search_path.c_str());
+
+  sensor_msgs::msg::CameraInfo exp(expected_calibration());
+  bool success;
 
   {
     // create instance to save calibrated data
-    auto cinfo = make_cinfo(g_camera_name, g_package_url);
+    auto cinfo = make_cinfo(g_camera_name, url);
+    EXPECT_FALSE(cinfo.isCalibrated());
     success = set_calibration(node, exp);
     EXPECT_TRUE(cinfo.isCalibrated());
   }
 
-  // only check results if the service succeeded, avoiding confusing
-  // and redundant failure messages
-  if (success) {
-    // create a new instance to load saved calibration
-    auto cinfo2 = make_cinfo(g_camera_name, g_package_url);
-    EXPECT_TRUE(cinfo2.isCalibrated());
-    if (cinfo2.isCalibrated()) {
-      sensor_msgs::msg::CameraInfo ci(cinfo2.getCameraInfo());
-      compare_calibration(exp, ci);
-    }
+  ASSERT_TRUE(success);
+  ASSERT_TRUE(std::filesystem::exists(calibration));
+
+  // create a new instance to load saved calibration
+  auto cinfo2 = make_cinfo(g_camera_name, url);
+  EXPECT_TRUE(cinfo2.isCalibrated());
+  if (cinfo2.isCalibrated()) {
+    sensor_msgs::msg::CameraInfo ci(cinfo2.getCameraInfo());
+    compare_calibration(exp, ci);
   }
 }
 
@@ -755,6 +749,56 @@ TEST_F(CameraInfoManagerTesting, invalidVariables)
   // no exception thrown for single "$" at end of string
   name_url = "file:///$";
   check_url_substitution(node, name_url, name_url, g_camera_name);
+}
+
+// Test that getCameraInfo() loads the calibration if nothing has loaded it yet
+TEST_F(CameraInfoManagerTesting, getCameraInfoLoadsCalibration)
+{
+  auto cinfo = make_cinfo(g_test_name, g_package_name_url);
+
+  sensor_msgs::msg::CameraInfo ci(cinfo.getCameraInfo());
+  sensor_msgs::msg::CameraInfo exp(expected_calibration());
+  compare_calibration(exp, ci);
+}
+
+// Test that saving to an invalid URL uses the default location instead
+TEST_F(CameraInfoManagerTesting, saveCalibrationInvalidURL)
+{
+  const std::string cname("invalid_url_camera");
+
+  // set ${ROS_HOME} to temp dir, delete the calibration file
+  std::string tmp_dir =
+    std::filesystem::temp_directory_path().generic_string();
+  rcpputils::set_env_var("ROS_HOME", tmp_dir.c_str());
+
+  std::filesystem::path tmp_file(
+    std::filesystem::temp_directory_path() / "camera_info" / (cname + ".yaml"));
+  delete_file(tmp_file.string());
+
+  auto cinfo = make_cinfo(cname, "html://ros.org/wiki/camera_info_manager");
+  sensor_msgs::msg::CameraInfo exp(expected_calibration());
+  EXPECT_TRUE(set_calibration(node, exp));
+  EXPECT_TRUE(std::filesystem::exists(tmp_file));
+
+  delete_file(tmp_file.string());
+}
+
+// Test that a failed save is reported to the service client
+TEST_F(CameraInfoManagerTesting, setCalibrationSaveFailure)
+{
+  // calibration files must be .ini, .yml or .yaml, so this one cannot be saved
+  std::filesystem::path tmp_file(
+    std::filesystem::temp_directory_path() / "camera_info_manager_test_calibration.txt");
+  auto cinfo = make_cinfo("camera", "file://" + tmp_file.generic_string());
+
+  sensor_msgs::msg::CameraInfo exp(expected_calibration());
+  std::string status_message;
+  EXPECT_FALSE(set_calibration(node, exp, &status_message));
+  EXPECT_EQ("Error storing camera calibration.", status_message);
+
+  // the current calibration is updated, even if it could not be saved
+  sensor_msgs::msg::CameraInfo ci(cinfo.getCameraInfo());
+  compare_calibration(exp, ci);
 }
 
 // Run all the tests that were declared with TEST_F()

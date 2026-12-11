@@ -15,7 +15,15 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <fstream>
 #include <string>
+#include <utility>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include "camera_calibration_parsers/parse_ini.hpp"
 #include "sensor_msgs/distortion_models.hpp"
@@ -39,6 +47,57 @@ std::string custom_tmpnam()
   return std::string(temp);
 #endif
 }
+
+class ScopedReadOnlyFile
+{
+public:
+  explicit ScopedReadOnlyFile(std::string path)
+  : path_(std::move(path))
+  {}
+
+  ScopedReadOnlyFile(const ScopedReadOnlyFile &) = delete;
+  ScopedReadOnlyFile & operator=(const ScopedReadOnlyFile &) = delete;
+
+  ~ScopedReadOnlyFile()
+  {
+#ifdef _WIN32
+    if (original_attributes_ != INVALID_FILE_ATTRIBUTES) {
+      SetFileAttributesA(path_.c_str(), original_attributes_);
+    }
+#else
+    if (has_original_mode_) {
+      chmod(path_.c_str(), original_mode_);
+    }
+#endif
+    std::remove(path_.c_str());
+  }
+
+  bool make_read_only()
+  {
+#ifdef _WIN32
+    original_attributes_ = GetFileAttributesA(path_.c_str());
+    return original_attributes_ != INVALID_FILE_ATTRIBUTES &&
+           SetFileAttributesA(path_.c_str(), original_attributes_ | FILE_ATTRIBUTE_READONLY) != 0;
+#else
+    struct stat file_info;
+    has_original_mode_ = stat(path_.c_str(), &file_info) == 0;
+    if (has_original_mode_) {
+      original_mode_ = file_info.st_mode;
+    }
+    return has_original_mode_ &&
+           chmod(path_.c_str(), S_IRUSR | S_IRGRP | S_IROTH) == 0;
+#endif
+  }
+
+private:
+  std::string path_;
+#ifdef _WIN32
+  DWORD original_attributes_{INVALID_FILE_ATTRIBUTES};
+#else
+  mode_t original_mode_{};
+  bool has_original_mode_{false};
+#endif
+};
 
 static const char * kValidCalib5 =
   R"(
@@ -238,6 +297,44 @@ TEST(ParseIni, roundtrip_calib5) {
   check_calib(cam_info2);
 }
 
+TEST(ParseIni, read_only_calib5) {
+  std::string calib_file = custom_tmpnam();
+  ScopedReadOnlyFile read_only_file(calib_file);
+
+  std::string camera_name = "read_only_calib5";
+  auto cam_info = make_calib(sensor_msgs::distortion_models::PLUMB_BOB);
+  ASSERT_TRUE(
+    camera_calibration_parsers::writeCalibrationIni(calib_file, camera_name, cam_info));
+
+  ASSERT_TRUE(read_only_file.make_read_only());
+
+  std::ifstream read_probe(calib_file);
+  ASSERT_TRUE(read_probe.is_open());
+  read_probe.close();
+
+  std::fstream read_write_probe(calib_file);
+  if (read_write_probe.is_open()) {
+    GTEST_SKIP() << "Environment does not enforce read-only file permissions";
+  }
+
+  std::string camera_name2;
+  sensor_msgs::msg::CameraInfo cam_info2;
+  ASSERT_TRUE(
+    camera_calibration_parsers::readCalibrationIni(calib_file, camera_name2, cam_info2));
+  EXPECT_EQ(camera_name2, camera_name);
+  check_calib(cam_info2);
+}
+
+TEST(ParseIni, cant_read_missing_file) {
+  std::string calib_file = custom_tmpnam();
+  std::remove(calib_file.c_str());
+
+  std::string camera_name;
+  sensor_msgs::msg::CameraInfo cam_info;
+  ASSERT_FALSE(
+    camera_calibration_parsers::readCalibrationIni(calib_file, camera_name, cam_info));
+}
+
 TEST(ParseIni, cant_write_calib8) {
   std::string calib_file = custom_tmpnam();
 
@@ -246,4 +343,82 @@ TEST(ParseIni, cant_write_calib8) {
   auto ret_write =
     camera_calibration_parsers::writeCalibrationIni(calib_file, camera_name, cam_info);
   ASSERT_EQ(ret_write, false);
+}
+
+static bool parses(const std::string & ini)
+{
+  std::string camera_name;
+  sensor_msgs::msg::CameraInfo cam_info;
+  return camera_calibration_parsers::parseCalibrationIni(ini, camera_name, cam_info);
+}
+
+static const char * kImage = "[image]\nwidth\n640\nheight\n480\n";
+static const char * kHeader = "[camera]\n";
+static const char * kCameraMatrix = "camera matrix\n1 0 0\n0 1 0\n0 0 1\n";
+static const char * kDistortion = "distortion\n0 0 0 0 0\n";
+static const char * kRectification = "rectification\n1 0 0\n0 1 0\n0 0 1\n";
+static const char * kProjection = "projection\n1 0 0 0\n0 1 0 0\n0 0 1 0\n";
+
+static std::string camera_section()
+{
+  return std::string(kHeader) + kCameraMatrix + kDistortion + kRectification + kProjection;
+}
+
+TEST(ParseIni, valid_pieces_parse) {
+  ASSERT_TRUE(parses(kImage + camera_section()));
+}
+
+TEST(ParseIni, invalid_image_size) {
+  for (const std::string value : {"abc", "640abc", "-1", "4294967296", "99999999999999"}) {
+    EXPECT_FALSE(parses("[image]\nwidth\n" + value + "\nheight\n480\n")) << value;
+    EXPECT_FALSE(parses("[image]\nwidth\n640\nheight\n" + value + "\n")) << value;
+  }
+}
+
+TEST(ParseIni, image_key_without_value) {
+  EXPECT_FALSE(parses("[image]\nheight\n480\nwidth\n"));
+  EXPECT_FALSE(parses("[image]\nwidth\n640\nheight\n"));
+  EXPECT_FALSE(parses("[image]\nwidth\nheight\n480\n"));
+}
+
+TEST(ParseIni, section_name_too_short) {
+  EXPECT_FALSE(parses("x\n"));
+}
+
+TEST(ParseIni, matrix_key_without_rows) {
+  const std::string header(kHeader);
+  EXPECT_FALSE(parses(header + kDistortion + kRectification + kProjection + "camera matrix\n"));
+  EXPECT_FALSE(parses(header + kCameraMatrix + kRectification + kProjection + "distortion\n"));
+  EXPECT_FALSE(parses(header + kCameraMatrix + kDistortion + kProjection + "rectification\n"));
+  EXPECT_FALSE(parses(header + kCameraMatrix + kDistortion + kRectification + "projection\n"));
+}
+
+TEST(ParseIni, matrix_cut_short) {
+  const std::string header(kHeader);
+  EXPECT_FALSE(
+    parses(
+      header + kDistortion + kRectification + kProjection + "camera matrix\n1 0 0\n0 1 0\n"));
+  EXPECT_FALSE(
+    parses(
+      header + kCameraMatrix + kDistortion + kProjection + "rectification\n1 0 0\n"));
+  EXPECT_FALSE(
+    parses(
+      header + kCameraMatrix + kDistortion + kRectification + "projection\n1 0 0 0\n"));
+}
+
+TEST(ParseIni, distortion_of_the_wrong_size) {
+  const std::string others = std::string(kHeader) + kCameraMatrix + kRectification + kProjection;
+  EXPECT_FALSE(parses(others + "distortion\n0 0 0\n"));
+  EXPECT_FALSE(parses(others + "distortion\n0 0 0 0 0 0\n"));
+}
+
+TEST(ParseIni, value_is_not_a_number) {
+  const std::string header(kHeader);
+  EXPECT_FALSE(
+    parses(
+      header + kDistortion + kRectification + kProjection +
+      "camera matrix\n1 0 0\n0 1 0\n0 0 x\n"));
+  EXPECT_FALSE(
+    parses(
+      header + kCameraMatrix + kRectification + kProjection + "distortion\n0 0 0 0 x\n"));
 }

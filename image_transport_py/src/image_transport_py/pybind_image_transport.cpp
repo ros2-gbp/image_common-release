@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "./pybind11.hpp"
 #include "image_transport_py/cast_image.hpp"
@@ -23,17 +24,14 @@
 #include <image_transport/image_transport.hpp>
 #include <image_transport/publisher.hpp>
 #include <image_transport/subscriber.hpp>
-#include <rclcpp/rclcpp.hpp>
-#include <rclcpp/serialization.hpp>
+#include <rclcpp/executors/multi_threaded_executor.hpp>
+#include <rclcpp/node.hpp>
+#include <rclcpp/node_options.hpp>
+#include <rclcpp/utilities.hpp>
 #include <sensor_msgs/msg/image.hpp>
-
-using namespace std::chrono_literals;
 
 namespace image_transport_python
 {
-
-template<typename SubscriberType>
-using SubscriberMap = std::unordered_map<SubscriberType *, std::shared_ptr<SubscriberType>>;
 
 // Bindings for the image_transport classes
 PYBIND11_MODULE(_image_transport, m)
